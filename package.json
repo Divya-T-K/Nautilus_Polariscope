@@ -1,0 +1,12 @@
+{
+  "name": "nautilus-polariscope",
+  "version": "1.0.0",
+  "private": true,
+  "description": "2D HTML5 Canvas polariscope puzzle game (single-file build)",
+  "scripts": {
+    "test": "node tests/e2e.js index.html"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}
