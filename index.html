@@ -1128,3 +1128,99 @@
     for (const m of game.msgs) m.t += dt;
     game.msgs = game.msgs.filter((m) => m.t < m.life);
   }
+
+  /** Ambient life runs in every state so menus feel alive. */
+  function updateAmbient(dt) {
+    const warm = lv ? Math.max(0, lv.tempTint) : 0;
+    for (const s of ambient.snow) {
+      s.x += (s.vx + Math.sin(game.time * 0.4 + s.y * 0.01) * 6) * dt;
+      s.y += s.vy * dt;
+      if (s.y > H) { s.y = HUD_H; s.x = Math.random() * W; }
+      if (s.x < 0) s.x += W; else if (s.x > W) s.x -= W;
+    }
+    if (lv) {
+      for (const v of lv.vents) {
+        v.spawn -= dt;
+        if (v.spawn <= 0 && ambient.bubbles.length < 160) {
+          v.spawn = 0.12 + Math.random() * 0.25 - warm * 0.06;
+          ambient.bubbles.push({ x: v.x + (Math.random() - 0.5) * 12, y: v.y - 8, r: 1.2 + Math.random() * 3, vy: -(28 + Math.random() * 30 + warm * 18), wob: Math.random() * TAU, life: 0 });
+        }
+      }
+      if (Math.random() < dt * 3 && ambient.bubbles.length < 160) {
+        ambient.bubbles.push({ x: Math.random() * W, y: H + 4, r: 0.8 + Math.random() * 2, vy: -(14 + Math.random() * 16), wob: Math.random() * TAU, life: 0 });
+      }
+    }
+    for (const b of ambient.bubbles) {
+      b.life += dt; b.y += b.vy * dt; b.x += Math.sin(b.life * 3 + b.wob) * 10 * dt;
+    }
+    ambient.bubbles = ambient.bubbles.filter((b) => b.y > HUD_H - 6 && b.life < 12);
+    for (const s of ambient.sparks) { s.life += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.96; s.vy *= 0.96; }
+    ambient.sparks = ambient.sparks.filter((s) => s.life < s.max);
+    if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 28);
+    updateMessages(dt);
+  }
+
+  function burst(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU, sp = 40 + Math.random() * 120;
+      ambient.sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.6 + Math.random() * 0.6, color });
+    }
+  }
+
+  /* =====================================================================
+   * RENDERING — static map (pre-rendered once per level)
+   * ===================================================================== */
+  const isFloorCh = (ch) => ch === '.' || ch === 'S' || ch === 'X' || ch === 'N' || ch === 'V';
+  const isVoidCh = (ch) => ch === '~' || bridgeIndexOf(ch) >= 0;
+
+  function buildMapCanvas() {
+    const S = 2;
+    mapCanvas.width = W * S; mapCanvas.height = ROWS * T * S;
+    const m = mapCanvas.getContext('2d');
+    m.setTransform(S, 0, 0, S, 0, 0);
+    m.clearRect(0, 0, W, ROWS * T);
+    const rnd = mulberry32(lv.def.seed);
+    const g = (c, r) => (c < 0 || r < 0 || c >= COLS || r >= ROWS ? '#' : lv.grid[r][c]);
+
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const ch = g(c, r), x = c * T, y = r * T;
+      if (ch === '#') {
+        m.fillStyle = '#0a1424'; m.fillRect(x, y, T, T);
+        for (let i = 0; i < 5; i++) {
+          m.fillStyle = rnd() < 0.5 ? 'rgba(30,50,80,0.35)' : 'rgba(2,6,14,0.45)';
+          m.beginPath(); m.arc(x + rnd() * T, y + rnd() * T, 3 + rnd() * 9, 0, TAU); m.fill();
+        }
+        if (rnd() < 0.25) { m.fillStyle = 'rgba(90,60,160,0.18)'; m.beginPath(); m.arc(x + rnd() * T, y + rnd() * T, 1.5, 0, TAU); m.fill(); }
+      } else if (isFloorCh(ch)) {
+        m.fillStyle = '#0f2236'; m.fillRect(x, y, T, T);
+        m.fillStyle = '#13293f'; m.fillRect(x + 2, y + 2, T - 4, T - 4);
+        m.strokeStyle = 'rgba(70,140,180,0.13)'; m.lineWidth = 1;
+        m.beginPath(); m.moveTo(x + T / 2, y + 2); m.lineTo(x + T / 2, y + T - 2); m.moveTo(x + 2, y + T / 2); m.lineTo(x + T - 2, y + T / 2); m.stroke();
+        m.fillStyle = 'rgba(120,200,230,0.18)';
+        [[5, 5], [T - 5, 5], [5, T - 5], [T - 5, T - 5]].forEach(([ox, oy]) => { m.beginPath(); m.arc(x + ox, y + oy, 1.2, 0, TAU); m.fill(); });
+        if (rnd() < 0.3) { m.strokeStyle = 'rgba(0,0,0,0.25)'; m.beginPath(); const sx = x + rnd() * T, sy = y + rnd() * T; m.moveTo(sx, sy); m.lineTo(sx + rnd() * 10 - 5, sy + rnd() * 10 - 5); m.stroke(); }
+      }
+    }
+    // edges: rims, ledges and cliff faces
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const ch = g(c, r), x = c * T, y = r * T;
+      if (isFloorCh(ch)) {
+        const below = g(c, r + 1);
+        if (isVoidCh(below)) {
+          const gr = m.createLinearGradient(0, y + T, 0, y + T + 14);
+          gr.addColorStop(0, 'rgba(20,60,80,0.95)'); gr.addColorStop(1, 'rgba(20,60,80,0)');
+          m.fillStyle = gr; m.fillRect(x, y + T, T, 14);
+        }
+        m.strokeStyle = 'rgba(60,220,230,0.45)'; m.lineWidth = 1.5;
+        [[0, -1, x, y, x + T, y], [0, 1, x, y + T, x + T, y + T], [-1, 0, x, y, x, y + T], [1, 0, x + T, y, x + T, y + T]].forEach(([dc, dr, x1, y1, x2, y2]) => {
+          if (isVoidCh(g(c + dc, r + dr))) { m.beginPath(); m.moveTo(x1, y1); m.lineTo(x2, y2); m.stroke(); }
+        });
+      } else if (ch === '#') {
+        [[0, -1, x, y, x + T, y], [0, 1, x, y + T, x + T, y + T], [-1, 0, x, y, x, y + T], [1, 0, x + T, y, x + T, y + T]].forEach(([dc, dr, x1, y1, x2, y2]) => {
+          const n = g(c + dc, r + dr);
+          if (isFloorCh(n)) { m.strokeStyle = 'rgba(50,170,190,0.28)'; m.lineWidth = 2; m.beginPath(); m.moveTo(x1, y1); m.lineTo(x2, y2); m.stroke(); }
+          else if (isVoidCh(n)) { m.strokeStyle = 'rgba(120,80,200,0.25)'; m.lineWidth = 2; m.beginPath(); m.moveTo(x1, y1); m.lineTo(x2, y2); m.stroke(); }
+        });
+      }
+    }
+  }
