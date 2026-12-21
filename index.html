@@ -802,3 +802,86 @@
     addMsg(`Node ${node.index + 1} already calibrated for this phase`, '#cfefff', 'already', 1.5);
     return true;
   }
+
+  function interact() {
+    const n = nearestNode();
+    if (n) { openConsole(n); return; }
+    const p = lv.player;
+    if (pointInRect(p.x, p.y, inflate(lv.exitRect, 30)) && !exitOpen()) {
+      addMsg('EXIT LOCKED — reveal every bridge first', '#ffb0c8', 'exitlock');
+      return;
+    }
+    addMsg('Nothing to interact with here', '#8fb9c6', 'nothing', 2);
+  }
+
+  function inflate(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+  function exitOpen() { return lv.bridges.every((b) => b.revealed); }
+
+  /* =====================================================================
+   * INPUT
+   * ===================================================================== */
+  function onKeyDown(e) {
+    const code = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)) e.preventDefault();
+    if (e.target && e.target.tagName === 'BUTTON' && (code === 'Enter' || code === 'Space')) return; // let the button handle it
+    SFX.init();
+
+    if (code === 'KeyM') {
+      const m = SFX.toggleMute();
+      if (game.state === 'playing') addMsg(m ? 'Audio muted' : 'Audio on', '#cfefff');
+      return;
+    }
+    switch (game.state) {
+      case 'title':
+        if (code === 'Enter' || code === 'Space') startGame();
+        return;
+      case 'levelComplete':
+        if (code === 'Enter') { if (game.levelIndex + 1 < LEVELS.length) nextLevel(); else goToMenu(); }
+        else if (code === 'KeyR') restartLevel();
+        return;
+      case 'gameOver':
+        if (code === 'Enter' || code === 'KeyR') restartLevel();
+        return;
+      case 'paused':
+        if (code === 'KeyP' || code === 'Escape') resumeGame();
+        else if (code === 'KeyR') restartLevel();
+        return;
+      default: break;
+    }
+
+    // --- playing ---
+    if (code === 'KeyP') { pauseGame(); return; }
+    if (code === 'KeyR') { restartLevel(); return; }
+    if (code === 'Escape') { if (game.console) closeConsole(); else pauseGame(); return; }
+
+    keys.add(code);
+    if (e.repeat) return; // discrete actions fire once per press
+
+    if (game.console) {
+      switch (code) {
+        case 'KeyA': consoleAdjust(-1); break;
+        case 'KeyD': consoleAdjust(1); break;
+        case 'KeyW': case 'KeyS': selectComponent('ballast'); break;
+        case 'KeyE': activateNode(game.console.node); break;
+        case 'KeyQ': closeConsole(); break;
+        case 'Digit1': selectComponent('pol'); break;
+        case 'Digit2': selectComponent('ana'); break;
+        case 'Digit3': selectComponent('ballast'); break;
+        case 'Tab': {
+          const order = ['pol', 'ana', 'ballast'];
+          selectComponent(order[(order.indexOf(game.console.sel) + 1) % 3]);
+          break;
+        }
+        default: break;
+      }
+    } else if (code === 'KeyE') {
+      interact();
+    }
+  }
+
+  function onKeyUp(e) { keys.delete(e.code); }
+
+  function toLogical(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / rect.width * W, y: (e.clientY - rect.top) / rect.height * H };
+  }
