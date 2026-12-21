@@ -611,3 +611,87 @@
     const m = Math.floor(s / 60), r = Math.floor(s % 60);
     return `${m}:${String(r).padStart(2, '0')}`;
   }
+
+  /* =====================================================================
+   * MESSAGES & FLOATING TEXT
+   * ===================================================================== */
+  /** Show a short interaction message. `key` throttles repeats of the same message. */
+  function addMsg(text, color = '#cfefff', key = null, cooldown = 2.5) {
+    if (key) {
+      if (game.msgKeys[key] && game.time - game.msgKeys[key] < cooldown) return;
+      game.msgKeys[key] = game.time;
+    }
+    game.msgs.push({ text, color, t: 0, life: 3.4 });
+    if (game.msgs.length > 4) game.msgs.shift();
+  }
+
+  function addFloat(x, y, text, color) {
+    game.floats.push({ x, y, text, color, t: 0 });
+  }
+
+  /* =====================================================================
+   * TILE QUERIES & COLLISION
+   * ===================================================================== */
+  function tileAt(c, r) {
+    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return '#';
+    return lv.grid[r][c];
+  }
+  function bridgeIndexOf(ch) { return ch >= '1' && ch <= '9' ? ch.charCodeAt(0) - 49 : -1; }
+
+  function isSolid(c, r) {
+    const ch = tileAt(c, r);
+    if (ch === '#' || ch === '~' || ch === 'V' || ch === 'N') return true;
+    const bi = bridgeIndexOf(ch);
+    if (bi >= 0) return !lv.bridges[bi].revealed;   // unverified bridges are sealed
+    return false;
+  }
+
+  /** AABB of the player sprite versus solid tiles. */
+  function collides(x, y, hw, hh) {
+    const c0 = Math.floor((x - hw) / T), c1 = Math.floor((x + hw - 0.001) / T);
+    const r0 = Math.floor((y - hh - HUD_H) / T), r1 = Math.floor((y + hh - 0.001 - HUD_H) / T);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (isSolid(c, r)) return true;
+    return false;
+  }
+
+  /** Move with per-axis resolution, snapping flush to walls, plus a small corner-slide assist. */
+  function moveEntity(p, dx, dy) {
+    if (dx !== 0) {
+      const nx = p.x + dx;
+      if (!collides(nx, p.y, p.hw, p.hh)) p.x = nx;
+      else {
+        let snap = dx > 0 ? Math.floor((nx + p.hw - 0.001) / T) * T - p.hw : (Math.floor((nx - p.hw) / T) + 1) * T + p.hw;
+        if (!collides(snap, p.y, p.hw, p.hh) && Math.abs(snap - p.x) <= Math.abs(dx) + 0.01) p.x = snap;
+        if (dy === 0) cornerAssist(p, nx, p.y, 'y', Math.abs(dx));
+      }
+    }
+    if (dy !== 0) {
+      const ny = p.y + dy;
+      if (!collides(p.x, ny, p.hw, p.hh)) p.y = ny;
+      else {
+        const rr = dy > 0 ? Math.floor((ny + p.hh - 0.001 - HUD_H) / T) : Math.floor((ny - p.hh - HUD_H) / T);
+        const snap = dy > 0 ? HUD_H + rr * T - p.hh : HUD_H + (rr + 1) * T + p.hh;
+        if (!collides(p.x, snap, p.hw, p.hh) && Math.abs(snap - p.y) <= Math.abs(dy) + 0.01) p.y = snap;
+        if (dx === 0) cornerAssist(p, p.x, ny, 'x', Math.abs(dy));
+      }
+    }
+  }
+
+  /** If the player is a few pixels off an opening, nudge them sideways into it. */
+  function cornerAssist(p, tx, ty, axis, step) {
+    for (let k = 1; k <= 12; k++) {
+      for (const s of [-1, 1]) {
+        const ox = axis === 'x' ? s * k : 0, oy = axis === 'y' ? s * k : 0;
+        if (!collides(tx + ox, ty + oy, p.hw, p.hh)) {
+          const m = Math.min(k, step);
+          const nx = p.x + (axis === 'x' ? s * m : 0), ny = p.y + (axis === 'y' ? s * m : 0);
+          if (!collides(nx, ny, p.hw, p.hh)) { p.x = nx; p.y = ny; }
+          return;
+        }
+      }
+    }
+  }
+
+  function pointInRect(x, y, r) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+  function playerOnPad() { const p = lv.player; return lv.pads.some((pad) => pointInRect(p.x, p.y, pad)); }
+  function playerTile() { const p = lv.player; return { c: Math.floor(p.x / T), r: Math.floor((p.y - HUD_H) / T) }; }
