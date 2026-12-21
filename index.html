@@ -1773,3 +1773,293 @@
     ctx.fillStyle = open ? '#c8ffb0' : '#ff9fb8';
     ctx.fillText(`Exit: ${open ? 'OPEN — reach the green pad' : 'Locked'}`, x + 8, y + 30 + n * 13 + 2);
   }
+
+  function drawTutorial(t) {
+    if (game.state !== 'playing' || game.console) return;
+    const near = nearestNode(130);
+    let text = null;
+    if (near) {
+      const st = nodeState(near);
+      if (lv.index === 0 && st === 'pending') text = `NODE ${near.index + 1} — press E or click the machine to open its console. Rotate the filters until REL matches REQ, set ballast into the green band, then press E.`;
+      else if (st === 'drift') text = `NODE ${near.index + 1} drifted with the temperature — open the console (E) and match the new REQ angle.`;
+      else if (lv.index === 1 && st === 'pending') text = `NODE ${near.index + 1} — open with E. Required angle depends on the current phase (shown in the console).`;
+    } else if (lv.index === 0 && lv.time < 8) {
+      text = 'Move with WASD / arrow keys. Walk to Polariscope Node 1 beside the first glass bridge.';
+    }
+    if (!text) return;
+    const w = 520;
+    const lines = wrapText(text, w - 24, '11px Consolas, Menlo, monospace');
+    const h = 14 + lines.length * 14;
+    const x = (W - w) / 2, y = H - h - 10;
+    panel(x, y, w, h, 0.85);
+    ctx.fillStyle = '#d8f7ff'; ctx.font = '11px Consolas, Menlo, monospace'; ctx.textAlign = 'left';
+    lines.forEach((ln, i) => ctx.fillText(ln, x + 12, y + 17 + i * 14));
+  }
+
+  function wrapText(text, maxW, font) {
+    ctx.font = font;
+    const words = text.split(' '), lines = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; } else cur = test;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  function drawDisc(cx, cy, r, angle, color, selected, label, t) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (selected) {
+      ctx.strokeStyle = `rgba(255,255,255,${0.55 + Math.sin(t * 6) * 0.3})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, TAU); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(10,30,48,0.95)'; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+    // ticks every 45°
+    ctx.strokeStyle = 'rgba(160,220,240,0.5)'; ctx.lineWidth = 1;
+    for (let a = 0; a < 360; a += 45) {
+      const ra = -a * Math.PI / 180;
+      ctx.beginPath(); ctx.moveTo(Math.cos(ra) * (r - 5), Math.sin(ra) * (r - 5)); ctx.lineTo(Math.cos(ra) * r, Math.sin(ra) * r); ctx.stroke();
+    }
+    // polarizing grid along the transmission axis
+    ctx.save();
+    ctx.rotate(-angle * Math.PI / 180);
+    ctx.beginPath(); ctx.arc(0, 0, r - 6, 0, TAU); ctx.clip();
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.25; ctx.lineWidth = 1;
+    for (let k = -r; k <= r; k += 5) { ctx.beginPath(); ctx.moveTo(-r, k); ctx.lineTo(r, k); ctx.stroke(); }
+    ctx.globalAlpha = 1; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-r + 6, 0); ctx.lineTo(r - 6, 0); ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(r - 9, 0, 3, 0, TAU); ctx.fill();
+    ctx.restore();
+    ctx.restore();
+    ctx.fillStyle = selected ? '#ffffff' : '#9fdcea';
+    ctx.font = '700 10px Consolas, Menlo, monospace'; ctx.textAlign = 'center';
+    ctx.fillText(label, cx, cy + r + 16);
+  }
+
+  function drawConsole(con, t) {
+    const n = con.node, o = nodeOptics(n), st = nodeState(n);
+    const x = con.x, y = con.y, w = con.w, h = con.h;
+    panel(x, y, w, h, 0.93);
+    if (con.flash > 0) {
+      ctx.strokeStyle = `rgba(150,255,255,${con.flash})`; ctx.lineWidth = 4;
+      roundRect(ctx, x - 2, y - 2, w + 4, h + 4, 8); ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    // header
+    ctx.fillStyle = 'rgba(30,90,120,0.35)'; ctx.fillRect(1, 1, w - 2, 22);
+    ctx.font = '700 11px Consolas, Menlo, monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#bff6ff';
+    ctx.fillText(`POLARISCOPE NODE ${n.index + 1}`, 10, 16);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = lv.phase === 'expansion' ? '#ffb27a' : lv.phase === 'contraction' ? '#8fc8ff' : '#9fdcea';
+    ctx.fillText(lv.def.temperature ? `${lv.phase.toUpperCase()} ${Math.ceil(lv.phaseLeft)}s` : 'STABLE TEMP', w - 10, 16);
+
+    // optical path: source → polarizer → chamber → analyzer → output
+    const cy = 95, c = o.clarity / 100;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = 'rgba(230,250,255,0.8)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(22, cy); ctx.lineTo(52, cy); ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,230,255,0.75)';
+    ctx.beginPath(); ctx.moveTo(118, cy); ctx.lineTo(202, cy); ctx.stroke();
+    if (o.status === 'aligned' && c > 0.3) {
+      ctx.strokeStyle = `rgba(140,255,255,${0.25 + c * 0.75})`; ctx.lineWidth = 2 + c * 3;
+      ctx.beginPath(); ctx.moveTo(268, cy); ctx.lineTo(288, cy); ctx.stroke();
+    } else {
+      for (let i = 0; i < 7; i++) {
+        ctx.fillStyle = `rgba(${150 + Math.random() * 100},90,255,${0.25 + c * 0.5})`;
+        ctx.fillRect(268 + Math.random() * 20, cy - 8 + Math.random() * 16, 2, 2);
+      }
+      ctx.strokeStyle = `rgba(170,110,255,${0.15 + c * 0.4})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(268, cy); ctx.lineTo(288, cy + Math.sin(t * 30) * 4); ctx.stroke();
+    }
+    ctx.restore();
+    // light source
+    ctx.fillStyle = '#fff6c8'; ctx.beginPath(); ctx.arc(18, cy, 5, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,180,0.5)'; ctx.beginPath(); ctx.arc(18, cy, 8 + Math.sin(t * 4), 0, TAU); ctx.stroke();
+
+    // central optical chamber with ballast-driven turbulence
+    const dev = o.inBand ? 0 : Math.min(1, Math.abs(Math.round(n.ballast) - (n.band[0] + n.band[1]) / 2) / 40);
+    ctx.fillStyle = 'rgba(8,40,60,0.95)'; ctx.strokeStyle = 'rgba(120,230,255,0.8)'; ctx.lineWidth = 1.5;
+    roundRect(ctx, 138, cy - 28, 44, 56, 6); ctx.fill(); ctx.stroke();
+    ctx.save();
+    ctx.beginPath(); ctx.rect(140, cy - 26, 40, 52); ctx.clip();
+    const lvlY = cy + 26 - 52 * (n.ballastDisp / 100);
+    ctx.fillStyle = 'rgba(60,170,220,0.35)'; ctx.fillRect(140, lvlY, 40, cy + 26 - lvlY);
+    for (let i = 0; i < 6; i++) {
+      const bx = 145 + ((i * 7 + t * 20 * (1 + dev * 3)) % 32) + Math.sin(t * (6 + dev * 20) + i) * dev * 6;
+      const by = cy + 22 - ((t * (12 + dev * 40) + i * 9) % 48);
+      ctx.strokeStyle = `rgba(200,250,255,${0.4 + dev * 0.4})`; ctx.beginPath(); ctx.arc(bx, by, 1.5 + dev * 1.5, 0, TAU); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#9fdcea'; ctx.font = '700 9px Consolas, Menlo, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('CHAMBER', 160, cy - 33);
+
+    drawDisc(85, cy, 32, n.pDisp, '#7fe6ff', con.sel === 'pol', `POLARIZER ${n.p}°`, t);
+    drawDisc(235, cy, 32, n.aDisp, '#c79bff', con.sel === 'ana', `ANALYZER ${n.a}°`, t);
+
+    // alignment indicator (MIS / PAR / ALN)
+    const segs = [['MIS', 'misaligned'], ['PAR', 'partial'], ['ALN', 'aligned']];
+    segs.forEach(([lab, key], i) => {
+      const sx = 131 + i * 20, sy = cy + 36;
+      const on = o.status === key;
+      ctx.fillStyle = on ? statusColor(key) : 'rgba(60,80,100,0.6)';
+      ctx.fillRect(sx, sy, 17, 6);
+      ctx.fillStyle = on ? '#e8ffff' : '#56707e'; ctx.font = '700 7px Consolas, Menlo, monospace';
+      ctx.fillText(lab, sx + 8.5, sy + 15);
+    });
+
+    // ballast gauge
+    const gx = 298, gy = 38, gw = 26, gh = 140;
+    if (con.sel === 'ballast') {
+      ctx.strokeStyle = `rgba(255,255,255,${0.55 + Math.sin(t * 6) * 0.3})`; ctx.lineWidth = 2;
+      ctx.strokeRect(gx - 4, gy - 4, gw + 8, gh + 8);
+    }
+    ctx.fillStyle = '#04101b'; ctx.fillRect(gx, gy, gw, gh);
+    const by0 = gy + gh - gh * (n.band[1] / 100), by1 = gy + gh - gh * (n.band[0] / 100);
+    ctx.fillStyle = 'rgba(80,255,170,0.22)'; ctx.fillRect(gx, by0, gw, by1 - by0);
+    ctx.strokeStyle = 'rgba(80,255,170,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(gx + 0.5, by0, gw - 1, by1 - by0);
+    const fillH = gh * (n.ballastDisp / 100);
+    const fg = ctx.createLinearGradient(0, gy + gh, 0, gy);
+    fg.addColorStop(0, '#1b6fa0'); fg.addColorStop(1, o.inBand ? '#5dffb5' : '#ffb347');
+    ctx.fillStyle = fg; ctx.fillRect(gx + 6, gy + gh - fillH, gw - 12, fillH);
+    ctx.strokeStyle = 'rgba(120,220,240,0.6)'; ctx.strokeRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1);
+    for (let k = 0; k <= 100; k += 25) {
+      const ty = gy + gh - gh * (k / 100);
+      ctx.strokeStyle = 'rgba(160,220,240,0.5)'; ctx.beginPath(); ctx.moveTo(gx - 3, ty); ctx.lineTo(gx, ty); ctx.stroke();
+    }
+    ctx.fillStyle = con.sel === 'ballast' ? '#fff' : '#9fdcea'; ctx.font = '700 9px Consolas, Menlo, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('BALLAST', gx + gw / 2, gy - 6);
+    ctx.fillStyle = o.inBand ? '#7dffb8' : '#ffc47a'; ctx.font = '700 12px Consolas, Menlo, monospace';
+    ctx.fillText(String(Math.round(n.ballast)), gx + gw / 2, gy + gh + 14);
+
+    // readouts
+    ctx.textAlign = 'left'; ctx.font = '11px Consolas, Menlo, monospace';
+    let ly = 172;
+    ctx.fillStyle = '#d8f7ff';
+    const nextTxt = lv.def.temperature ? `  next ${requiredRel(n, nextPhase(lv.phase))}°` : '';
+    ctx.fillText(`REL ${o.rel}°   REQ ${o.req}°${nextTxt}`, 12, ly); ly += 15;
+    ctx.fillStyle = o.inBand ? '#9fffd0' : '#ffc47a';
+    ctx.fillText(`BALLAST ${Math.round(n.ballast)}   BAND ${n.band[0]}–${n.band[1]}`, 12, ly); ly += 15;
+    ctx.fillStyle = statusColor(o.status);
+    ctx.fillText(`CLARITY ${o.clarity}%   ${o.status.toUpperCase()}`, 12, ly); ly += 15;
+    let bridgeTxt, bridgeCol;
+    if (st === 'pending') {
+      if (o.ready) { bridgeTxt = `BRIDGE ${n.bridge + 1}: HIDDEN — ready, press E`; bridgeCol = '#9fffd0'; }
+      else { bridgeTxt = `BRIDGE ${n.bridge + 1}: HIDDEN — optical interference`; bridgeCol = '#ff9fb8'; }
+    } else if (st === 'drift') {
+      bridgeTxt = o.ready ? `BRIDGE ${n.bridge + 1}: DRIFTED — ready, press E` : `BRIDGE ${n.bridge + 1}: DRIFTED — recalibrate`;
+      bridgeCol = '#ffcf8a';
+    } else { bridgeTxt = `BRIDGE ${n.bridge + 1}: REVEALED — safe route active`; bridgeCol = '#7dffb8'; }
+    ctx.fillStyle = bridgeCol; ctx.fillText(bridgeTxt, 12, ly); ly += 16;
+    ctx.fillStyle = '#6fb6c6'; ctx.font = '9.5px Consolas, Menlo, monospace';
+    ctx.fillText('Click to select · A/D or L/R-click: rotate 45°', 12, ly); ly += 12;
+    ctx.fillText('W/S ballast · E activate · Q close · arrows move', 12, ly);
+    ctx.restore();
+  }
+
+  function drawMessages() {
+    let y = 62;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = '700 12px Consolas, Menlo, monospace';
+    for (const m of game.msgs) {
+      const a = Math.min(1, m.t * 5, (m.life - m.t) * 2);
+      const tw = ctx.measureText(m.text).width + 24;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = 'rgba(3,14,26,0.82)';
+      roundRect(ctx, W / 2 - tw / 2 + 60, y - 13, tw, 19, 5); ctx.fill();
+      ctx.strokeStyle = 'rgba(80,200,230,0.3)'; ctx.stroke();
+      ctx.fillStyle = m.color;
+      ctx.fillText(m.text, W / 2 + 60, y + 1);
+      y += 23;
+    }
+    ctx.restore();
+  }
+
+  function bar(x, y, w, h, frac, colA, colB) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, y, w, h);
+    const g = ctx.createLinearGradient(x, 0, x + w, 0);
+    g.addColorStop(0, colA); g.addColorStop(1, colB);
+    ctx.fillStyle = g; ctx.fillRect(x, y, w * clamp(frac, 0, 1), h);
+    ctx.strokeStyle = 'rgba(120,220,240,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  }
+
+  function drawHUD(t) {
+    const g = ctx.createLinearGradient(0, 0, 0, HUD_H);
+    g.addColorStop(0, '#081a2e'); g.addColorStop(1, '#04101e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, HUD_H);
+    ctx.strokeStyle = 'rgba(80,220,240,0.6)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, HUD_H - 0.5); ctx.lineTo(W, HUD_H - 0.5); ctx.stroke();
+    if (game.state === 'title') {
+      ctx.fillStyle = '#7fe6ff'; ctx.font = '700 12px Consolas, Menlo, monospace'; ctx.textAlign = 'left';
+      ctx.fillText('NAUTILUS POLARISCOPE  ·  DEPTH 10,912 m  ·  HULL ONLINE', 12, 25);
+      return;
+    }
+    const L = (txt, x, y, col = '#5fb5c8') => { ctx.fillStyle = col; ctx.font = '700 9px Consolas, Menlo, monospace'; ctx.textAlign = 'left'; ctx.fillText(txt, x, y); };
+    const V = (txt, x, y, col = '#e8fbff') => { ctx.fillStyle = col; ctx.font = '700 12px Consolas, Menlo, monospace'; ctx.textAlign = 'left'; ctx.fillText(txt, x, y); };
+    const sep = (x) => { ctx.strokeStyle = 'rgba(80,200,230,0.2)'; ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, HUD_H - 6); ctx.stroke(); };
+
+    // score & level
+    L('SCORE', 10, 14); V(String(game.score).padStart(5, '0'), 10, 31, '#ffffff');
+    L('LVL', 64, 14); V(String(lv.def.id), 64, 31, '#9ff3ff');
+    sep(88);
+
+    // temperature
+    L('TEMP PHASE', 96, 14);
+    if (lv.def.temperature) {
+      const warn = lv.phaseLeft <= PHASE_WARN && Math.sin(t * 12) > 0;
+      const exp = lv.phase === 'expansion';
+      V(`${exp ? '▲ EXP' : '▼ CON'} ${Math.ceil(lv.phaseLeft)}s`, 96, 31, warn ? '#ffffff' : exp ? '#ffb27a' : '#8fc8ff');
+      const frac = exp ? 1 - lv.phaseLeft / PHASE_LEN : lv.phaseLeft / PHASE_LEN;
+      const temp = 2 + 6 * frac;
+      L(`${temp.toFixed(1)}°C`, 168, 14, exp ? '#ffcf9f' : '#bfe0ff');
+      bar(168, 21, 46, 7, frac, '#38e1ff', '#ff8a3d');
+    } else {
+      V('STABLE', 96, 31, '#9fdcea');
+      L('2.0°C', 168, 14, '#9fdcea');
+      bar(168, 21, 46, 7, 0, '#38e1ff', '#ff8a3d');
+    }
+    sep(222);
+
+    // active node readouts
+    const node = game.console ? game.console.node : (game.state === 'playing' || game.state === 'paused') ? nearestNode() : null;
+    L('NODE', 230, 14);
+    if (node) {
+      const o = nodeOptics(node);
+      V(`N${node.index + 1}`, 230, 31, statusColor(o.status));
+      L('POL', 262, 14); V(`${node.p}°`, 262, 31);
+      L('ANA', 300, 14); V(`${node.a}°`, 300, 31);
+      L('REL', 338, 14); V(`${o.rel}°`, 338, 31, statusColor(o.status));
+      L('REQ', 376, 14); V(`${o.req}°`, 376, 31, '#bfe9f5');
+      L('BALLAST', 416, 14); V(String(Math.round(node.ballast)), 416, 31, o.inBand ? '#7dffb8' : '#ffc47a');
+      L('CLARITY', 466, 14); V(`${o.clarity}%`, 466, 31, statusColor(o.status));
+    } else {
+      V('—', 230, 31, '#56707e');
+      L('POL  ANA  REL  REQ  BALLAST CLARITY', 262, 14, '#3f6474');
+      V('walk to a polariscope', 262, 31, '#56707e');
+    }
+    sep(520);
+
+    // bridge progress
+    const revealed = lv.bridges.filter((b) => b.revealed).length;
+    L('BRIDGES', 528, 14); V(`${revealed}/${lv.bridges.length}`, 528, 31, revealed === lv.bridges.length ? '#7dffb8' : '#ffffff');
+    lv.bridges.forEach((b, i) => {
+      const st = nodeState(lv.nodes.find((n) => n.bridge === i));
+      ctx.fillStyle = !b.revealed ? 'rgba(255,90,130,0.6)' : st === 'drift' ? '#ffcf8a' : '#7dffb8';
+      ctx.fillRect(564 + i * 14, 22, 10, 10);
+    });
+    sep(610);
+
+    // stability
+    L('STABILITY', 618, 14);
+    const s = lv.stability / 100;
+    const low = lv.stability < 30 && Math.sin(t * 10) > 0;
+    bar(618, 20, 160, 12, s, s < 0.3 ? '#ff2f6a' : '#2fd0ff', s < 0.3 ? '#ff7a9a' : '#6dffb0');
+    ctx.fillStyle = low ? '#ff9fb8' : '#ffffff'; ctx.font = '700 10px Consolas, Menlo, monospace'; ctx.textAlign = 'right';
+    ctx.fillText(`${Math.ceil(lv.stability)}%`, 776, 30);
+    if (SFX.muted) { ctx.textAlign = 'left'; ctx.fillStyle = '#ff9fb8'; ctx.fillText('MUTED', 788, 30); }
+  }
