@@ -355,4 +355,86 @@
         { ch: '2', pattern: { base: -15, bands: 4, freq: 1.8, wob: 3, hue: 300 } },
         { ch: '3', pattern: { base: 35, bands: 6, freq: 1.0, wob: 5, hue: 40 } },
       ],
-      
+      // Safe pads (tile rects): crushing zones never hurt the player here.
+      pads: [
+        { c0: 1, r0: 3, c1: 2, r1: 4 },   // start
+        { c0: 3, r0: 8, c1: 4, r1: 10 },  // node 1
+        { c0: 13, r0: 9, c1: 14, r1: 10 },// node 2
+        { c0: 13, r0: 3, c1: 14, r1: 4 }, // node 3
+        { c0: 21, r0: 4, c1: 22, r1: 5 }, // east refuge
+      ],
+      // Crushing zones: patrol routes (tile coords), radius, speed, cycle offset.
+      zones: [
+        { path: [[3, 5], [3, 11]], r: 48, speed: 52, offset: 0 },
+        { path: [[9, 11], [15, 11]], r: 46, speed: 58, offset: 2.4 },
+        { path: [[9.5, 3], [13, 3]], r: 44, speed: 46, offset: 4.9 },
+        { path: [[19.5, 4.5], [19.5, 10.5]], r: 46, speed: 50, offset: 1.3 },
+      ],
+      signs: [{ c: 11, r: 1 }, { c: 20, r: 13 }, { c: 0, r: 9 }, { c: 23, r: 5 }],
+    },
+  ];
+  const ZONE_CYCLE = { dormant: 2.6, warning: 1.6, active: 3.4 };
+  const ZONE_PERIOD = ZONE_CYCLE.dormant + ZONE_CYCLE.warning + ZONE_CYCLE.active;
+
+  /* =====================================================================
+   * DOM / CANVAS SETUP
+   * ===================================================================== */
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage');
+  const canvas = $('game');
+  const ctx = canvas.getContext('2d');
+  const mapCanvas = document.createElement('canvas');
+  let viewScale = 1, dpr = 1;
+
+  function resize() {
+    viewScale = Math.min(window.innerWidth / W, window.innerHeight / H);
+    dpr = window.devicePixelRatio || 1;
+    stage.style.transform = `scale(${viewScale})`;
+    canvas.width = Math.max(1, Math.round(W * viewScale * dpr));
+    canvas.height = Math.max(1, Math.round(H * viewScale * dpr));
+  }
+
+  /* =====================================================================
+   * GAME STATE
+   * ===================================================================== */
+  const game = {
+    state: 'title',          // title | playing | paused | levelComplete | gameOver
+    levelIndex: 0,
+    score: 0,
+    levelStartScore: 0,
+    time: 0,                 // global animation clock
+    shake: 0,
+    msgs: [],
+    msgKeys: {},
+    floats: [],
+    console: null,           // { node, sel, x, y, flash }
+    lowAlarmT: 0,
+    stats: null,
+  };
+  let lv = null;             // runtime data for the current level
+  const keys = new Set();
+  const mouse = { x: -1, y: -1 };
+
+  /* Ambient particles persist across levels. */
+  const ambient = { bubbles: [], snow: [], sparks: [] };
+  const bgLayers = [];
+
+  function initBackgroundLayers() {
+    const rnd = mulberry32(77);
+    for (let i = 0; i < 3; i++) {
+      const pts = [];
+      for (let x = -40; x <= W + 40; x += 24) pts.push(60 + rnd() * 120 + i * 70);
+      bgLayers.push(pts);
+    }
+    for (let i = 0; i < 70; i++) {
+      ambient.snow.push({ x: rnd() * W, y: HUD_H + rnd() * (H - HUD_H), vx: -4 + rnd() * 8, vy: 3 + rnd() * 9, a: 0.15 + rnd() * 0.35, s: 0.6 + rnd() * 1.4 });
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+   * Level loading / reset
+   * --------------------------------------------------------------------- */
+  function loadLevel(index) {
+    const def = LEVELS[index];
+    const grid = def.build();
+    def.nodes.forEach((n) => { grid[n.r][n.c] = 'N'; });
