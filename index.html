@@ -1668,4 +1668,108 @@
     roundRect(ctx, -10, -9, 20, 18, 7); ctx.fill(); ctx.stroke();
     // stripe
     ctx.fillStyle = '#ffb347'; ctx.fillRect(-10, 3, 20, 2.5);
-    
+    // visor dome
+    const vg = ctx.createRadialGradient(4, -3, 1, 4, -2, 8);
+    vg.addColorStop(0, '#d8ffff'); vg.addColorStop(0.4, '#3fe0ff'); vg.addColorStop(1, '#0a4a6a');
+    ctx.fillStyle = vg; ctx.beginPath(); ctx.arc(4, -2, 6, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#0b2232'; ctx.stroke();
+    // claws
+    ctx.strokeStyle = '#7d9db0'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-5, 9); ctx.lineTo(-7, 12); ctx.moveTo(5, 9); ctx.lineTo(7, 12); ctx.stroke();
+    // antenna light
+    ctx.fillStyle = Math.sin(t * 6) > 0 ? '#7fffd4' : '#2a6f5e';
+    ctx.beginPath(); ctx.arc(-4, -11, 1.8, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawParticles(t) {
+    ctx.save();
+    for (const b of ambient.bubbles) {
+      ctx.strokeStyle = 'rgba(170,240,255,0.45)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(220,255,255,0.5)'; ctx.fillRect(b.x - b.r * 0.4, b.y - b.r * 0.5, 1, 1);
+    }
+    for (const s of ambient.snow) {
+      ctx.fillStyle = `rgba(190,230,255,${s.a})`;
+      ctx.fillRect(s.x, s.y, s.s, s.s);
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of ambient.sparks) {
+      ctx.globalAlpha = 1 - s.life / s.max;
+      ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawFloats() {
+    ctx.save();
+    ctx.font = '800 14px Consolas, Menlo, monospace'; ctx.textAlign = 'center';
+    for (const f of game.floats) {
+      ctx.globalAlpha = 1 - f.t / 1.4;
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y - f.t * 26);
+    }
+    ctx.restore();
+  }
+
+  function drawLighting(t) {
+    ctx.save();
+    // underwater light rays
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) {
+      const x = 120 + i * 190 + Math.sin(t * 0.15 + i) * 40;
+      const a = 0.03 + Math.sin(t * 0.5 + i * 1.7) * 0.015;
+      const g = ctx.createLinearGradient(x, HUD_H, x + 120, H);
+      g.addColorStop(0, `rgba(140,230,255,${a})`); g.addColorStop(1, 'rgba(140,230,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(x - 20, HUD_H); ctx.lineTo(x + 40, HUD_H); ctx.lineTo(x + 180, H); ctx.lineTo(x + 40, H); ctx.closePath(); ctx.fill();
+    }
+    // temperature lighting
+    ctx.globalCompositeOperation = 'source-over';
+    if (lv.tempTint > 0.01) { ctx.fillStyle = `rgba(255,130,50,${0.075 * lv.tempTint})`; ctx.fillRect(0, HUD_H, W, H - HUD_H); }
+    if (lv.tempTint < -0.01) { ctx.fillStyle = `rgba(60,140,255,${0.085 * -lv.tempTint})`; ctx.fillRect(0, HUD_H, W, H - HUD_H); }
+    // vignette
+    const vg = ctx.createRadialGradient(W / 2, H / 2 + 20, 220, W / 2, H / 2 + 20, 620);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,2,8,0.6)');
+    ctx.fillStyle = vg; ctx.fillRect(0, HUD_H, W, H - HUD_H);
+    // low stability warning
+    if (game.state === 'playing' && lv.stability < 35) {
+      const k = (1 - lv.stability / 35) * (0.5 + Math.sin(t * 7) * 0.5);
+      const rg = ctx.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 560);
+      rg.addColorStop(0, 'rgba(255,0,60,0)'); rg.addColorStop(1, `rgba(255,20,70,${0.45 * k})`);
+      ctx.fillStyle = rg; ctx.fillRect(0, HUD_H, W, H - HUD_H);
+    }
+    ctx.restore();
+  }
+
+  /* ---------------------------------------------------------------------
+   * UI panels drawn on the canvas
+   * --------------------------------------------------------------------- */
+  function panel(x, y, w, h, alpha = 0.88) {
+    ctx.fillStyle = `rgba(4,16,30,${alpha})`;
+    roundRect(ctx, x, y, w, h, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(80,210,235,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  function drawObjectives() {
+    const n = lv.nodes.length;
+    const x = 6, y = 46, w = 252, h = 34 + n * 13 + 14;
+    panel(x, y, w, h, 0.8);
+    ctx.font = '700 10px Consolas, Menlo, monospace'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#7fe6ff'; ctx.fillText('OBJECTIVES', x + 8, y + 14);
+    ctx.fillStyle = '#5fa9b8'; ctx.textAlign = 'right'; ctx.fillText(`LEVEL ${lv.def.id}`, x + w - 8, y + 14);
+    ctx.textAlign = 'left';
+    lv.nodes.forEach((node, i) => {
+      const st = nodeState(node);
+      const b = lv.bridges[node.bridge];
+      const ny = y + 30 + i * 13;
+      const nodeTxt = st === 'pending' ? 'Pending' : st === 'aligned' ? 'Aligned' : 'Recalibrate';
+      ctx.fillStyle = st === 'pending' ? '#9fb8c4' : st === 'aligned' ? '#7dffb8' : '#ffcf8a';
+      ctx.fillText(`Node ${i + 1}: ${nodeTxt}`, x + 8, ny);
+      ctx.fillStyle = b.revealed ? '#7dffb8' : '#ff9fb8';
+      ctx.fillText(`Bridge ${b.index + 1}: ${b.revealed ? 'Revealed' : 'Hidden'}`, x + 138, ny);
+    });
+    const open = exitOpen();
+    ctx.fillStyle = open ? '#c8ffb0' : '#ff9fb8';
+    ctx.fillText(`Exit: ${open ? 'OPEN — reach the green pad' : 'Locked'}`, x + 8, y + 30 + n * 13 + 2);
+  }
