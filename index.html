@@ -695,3 +695,110 @@
   function pointInRect(x, y, r) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
   function playerOnPad() { const p = lv.player; return lv.pads.some((pad) => pointInRect(p.x, p.y, pad)); }
   function playerTile() { const p = lv.player; return { c: Math.floor(p.x / T), r: Math.floor((p.y - HUD_H) / T) }; }
+
+  /* =====================================================================
+   * POLARISCOPE NODE LOGIC
+   * ===================================================================== */
+  function phaseKey() { return lv.def.temperature ? lv.phase : 'stable'; }
+  function requiredRel(node, phase = phaseKey()) { return node.targets[phase]; }
+  function nextPhase(phase) { return phase === 'expansion' ? 'contraction' : 'expansion'; }
+
+  /** Full optical readout for a node under the current phase. */
+  function nodeOptics(node) {
+    const rel = Optics.relAngle(node.p, node.a);
+    const req = requiredRel(node);
+    const diff = Optics.diff(rel, req);
+    const inBand = Optics.ballastInBand(node.ballast, node.band);
+    const clarity = Math.round(Optics.alignFactor(diff) * Optics.ballastFactor(node.ballast, node.band) * 100);
+    return { rel, req, diff, status: Optics.status(diff), inBand, clarity, ready: diff === 0 && inBand };
+  }
+
+  /** pending = bridge hidden; aligned = revealed & calibrated for this phase; drift = needs recalibration. */
+  function nodeState(node) {
+    const b = lv.bridges[node.bridge];
+    if (!b.revealed) return 'pending';
+    return node.calibratedPhase === phaseKey() ? 'aligned' : 'drift';
+  }
+
+  function nearestNode(range = NODE_RANGE) {
+    const p = lv.player;
+    let best = null, bd = range;
+    for (const n of lv.nodes) {
+      const d = dist(p.x, p.y, n.x, n.y);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  function openConsole(node) {
+    const p = lv.player;
+    const cw = 340, ch = 262;
+    game.console = { node, sel: 'pol', x: p.x < W / 2 ? W - cw - 10 : 10, y: H - ch - 10, w: cw, h: ch, flash: 0 };
+    SFX.select();
+    if (lv.index === 0 && !node.tutorialShown) {
+      node.tutorialShown = true;
+      addMsg(`Node ${node.index + 1}: match REL to REQ, keep ballast in the green band, press E`, '#9ff3ff');
+    }
+  }
+
+  function closeConsole() { game.console = null; }
+
+  function selectComponent(sel) {
+    if (!game.console || game.console.sel === sel) return;
+    game.console.sel = sel;
+    SFX.select();
+  }
+
+  /** dir = -1 (counter-clockwise / decrease) or +1 (clockwise / increase). */
+  function consoleAdjust(dir) {
+    const con = game.console; if (!con) return;
+    const n = con.node;
+    if (con.sel === 'pol') { n.p = mod(n.p + 45 * dir, 360); SFX.rotate(); }
+    else if (con.sel === 'ana') { n.a = mod(n.a + 45 * dir, 360); SFX.rotate(); }
+    else { setBallast(n, n.ballast + 5 * dir); SFX.ballast(dir > 0); }
+  }
+
+  function setBallast(node, v) { node.ballast = clamp(v, 0, 100); }
+
+  /** E inside the console: confirm alignment. Only a correct alignment reveals stress lines. */
+  function activateNode(node) {
+    const o = nodeOptics(node);
+    const b = lv.bridges[node.bridge];
+    SFX.activate();
+    if (!o.ready) {
+      setTimeout(() => SFX.interference(), 120);
+      const reasons = [];
+      if (o.diff !== 0) reasons.push(`relative angle ${o.rel}° ≠ required ${o.req}°`);
+      if (!o.inBand) reasons.push(`ballast ${Math.round(node.ballast)} outside ${node.band[0]}–${node.band[1]}`);
+      addMsg(`OPTICAL INTERFERENCE — ${reasons.join(' · ')}`, '#ff9fb8');
+      game.shake = Math.max(game.shake, 2);
+      return false;
+    }
+    const pk = phaseKey();
+    if (!b.revealed) {
+      b.revealed = true; b.revealT = 0; b.pulse = 1;
+      node.calibratedPhase = pk; node.pulse = 1;
+      const gain = SCORE.align + SCORE.ballast + SCORE.reveal;
+      game.score += gain;
+      addFloat(node.x, node.y - 30, `+${gain}`, '#9fffe0');
+      addMsg(`BRIDGE ${b.index + 1} STRESS LINES REVEALED — safe route marked`, '#9fffe0');
+      SFX.success();
+      burst(node.x, node.y, '#7ff4ff', 26);
+      if (lv.bridges.every((x) => x.revealed)) addMsg('All bridges verified — EXIT UNLOCKED', '#c8ffb0');
+      if (game.console) game.console.flash = 1;
+      return true;
+    }
+    if (node.calibratedPhase !== pk) {
+      node.calibratedPhase = pk; node.pulse = 1; b.pulse = 1; node.recalibrations++;
+      const gain = SCORE.align + SCORE.ballast;
+      game.score += gain;
+      addFloat(node.x, node.y - 30, `+${gain}`, '#9fffe0');
+      addMsg(`NODE ${node.index + 1} RECALIBRATED for ${pk.toUpperCase()}`, '#9fffe0');
+      SFX.success();
+      burst(node.x, node.y, '#7ff4ff', 18);
+      if (game.console) game.console.flash = 1;
+      return true;
+    }
+    addMsg(`Node ${node.index + 1} already calibrated for this phase`, '#cfefff', 'already', 1.5);
+    return true;
+  }
