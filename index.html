@@ -885,3 +885,90 @@
     const rect = canvas.getBoundingClientRect();
     return { x: (e.clientX - rect.left) / rect.width * W, y: (e.clientY - rect.top) / rect.height * H };
   }
+
+  /** Hit-test console components. Returns 'pol' | 'ana' | 'ballast' | 'panel' | null. */
+  function consoleHit(x, y) {
+    const con = game.console; if (!con) return null;
+    if (!pointInRect(x, y, con)) return null;
+    const lx = x - con.x, ly = y - con.y;
+    if (dist(lx, ly, 85, 95) < 38) return 'pol';
+    if (dist(lx, ly, 235, 95) < 38) return 'ana';
+    if (lx >= 290 && lx <= 334 && ly >= 30 && ly <= 196) return 'ballast';
+    return 'panel';
+  }
+
+  function onMouseDown(e) {
+    if (game.state !== 'playing') return;
+    e.preventDefault();
+    canvas.focus();
+    SFX.init();
+    const { x, y } = toLogical(e);
+    const dir = e.button === 2 ? 1 : e.button === 0 ? -1 : 0;
+    if (!dir) return;
+
+    const hit = consoleHit(x, y);
+    if (hit && hit !== 'panel') {
+      if (game.console.sel !== hit) selectComponent(hit);
+      else consoleAdjust(hit === 'ballast' ? -dir : dir); // ballast: left click raises, right lowers
+      return;
+    }
+    if (hit === 'panel') return;
+
+    // Click a machine in the world.
+    for (const n of lv.nodes) {
+      if (Math.abs(x - n.x) <= 24 && Math.abs(y - n.y) <= 24) {
+        if (dist(lv.player.x, lv.player.y, n.x, n.y) < NODE_RANGE) openConsole(n);
+        else addMsg(`Move closer to Node ${n.index + 1} to operate it`, '#ffd49f', 'closer', 1.5);
+        return;
+      }
+    }
+  }
+
+  function onWheel(e) {
+    if (game.state !== 'playing' || !game.console) return;
+    const { x, y } = toLogical(e);
+    if (!pointInRect(x, y, game.console)) return;
+    e.preventDefault();
+    consoleAdjust(e.deltaY > 0 ? 1 : -1);
+  }
+
+  function onMouseMove(e) { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; }
+
+  /* =====================================================================
+   * UPDATE
+   * ===================================================================== */
+  function update(dt) {
+    lv.time += dt;
+    updateTemperature(dt);
+    updatePlayer(dt);
+    updateConsoleHeld(dt);
+    updateNodesAndBridges(dt);
+    updateZones(dt);
+    updateHazards(dt);
+    updateFloats(dt);
+    checkExit();
+    if (game.state === 'playing' && lv.stability <= 0) { lv.stability = 0; gameOver(); }
+  }
+
+  function updateTemperature(dt) {
+    const target = lv.phase === 'expansion' ? 1 : lv.phase === 'contraction' ? -1 : 0;
+    lv.tempTint = lerp(lv.tempTint, target, 1 - Math.exp(-dt * 1.5));
+    if (!lv.def.temperature) return;
+    lv.phaseLeft -= dt;
+    if (!lv.phaseWarned && lv.phaseLeft <= PHASE_WARN) {
+      lv.phaseWarned = true;
+      const np = nextPhase(lv.phase);
+      addMsg(`⚠ PHASE SHIFT IN 3s → ${np.toUpperCase()} (targets will change)`, '#ffe09f');
+      SFX.warning();
+    }
+    if (lv.phaseLeft <= 0) {
+      lv.phase = nextPhase(lv.phase);
+      lv.phaseLeft += PHASE_LEN;
+      lv.phaseWarned = false;
+      SFX.phase(lv.phase === 'expansion');
+      const drifted = lv.nodes.filter((n) => lv.bridges[n.bridge].revealed && n.calibratedPhase !== lv.phase);
+      addMsg(lv.phase === 'expansion' ? 'EXPANSION — temperature rising, stress lines rotating' : 'CONTRACTION — temperature falling, stress lines rotating',
+        lv.phase === 'expansion' ? '#ffcf9f' : '#9fd8ff');
+      if (drifted.length) addMsg(`Recalibrate node ${drifted.map((n) => n.index + 1).join(', ')} — drifted bridges strain the hull`, '#ffd49f');
+    }
+  }
