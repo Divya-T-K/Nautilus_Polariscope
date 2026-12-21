@@ -258,3 +258,101 @@
       o1.connect(lp); o2.connect(lp); lp.connect(droneGain); droneGain.connect(master);
       o1.start(); o2.start(); lfo.start();
     }
+
+    return {
+      init,
+      toggleMute() {
+        muted = !muted;
+        if (master) master.gain.setTargetAtTime(muted ? 0 : 0.5, ac.currentTime, 0.05);
+        return muted;
+      },
+      get muted() { return muted; },
+      rotate() { tone(880, 0.06, { type: 'square', vol: 0.04 }); tone(1320, 0.06, { type: 'triangle', vol: 0.05, delay: 0.03 }); noise(0.05, { vol: 0.04, freq: 3200 }); },
+      select() { tone(990, 0.05, { vol: 0.05 }); },
+      ballast(up) { tone(up ? 300 : 260, 0.09, { vol: 0.05, to: up ? 420 : 180 }); },
+      activate() { tone(220, 0.3, { type: 'sawtooth', vol: 0.05, to: 660 }); noise(0.3, { vol: 0.04, freq: 600, to: 2400 }); },
+      success() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.38, { type: 'triangle', vol: 0.09, delay: 0.08 * i })); },
+      interference() { tone(140, 0.35, { type: 'sawtooth', vol: 0.06, to: 90 }); tone(147, 0.35, { type: 'square', vol: 0.03, to: 95 }); noise(0.3, { vol: 0.07, freq: 1300, q: 4 }); },
+      phase(warm) { tone(warm ? 200 : 620, 0.9, { vol: 0.08, to: warm ? 620 : 200 }); noise(0.8, { vol: 0.035, freq: warm ? 400 : 2000, to: warm ? 2000 : 400 }); },
+      warning() { tone(330, 0.16, { type: 'square', vol: 0.04 }); tone(330, 0.16, { type: 'square', vol: 0.04, delay: 0.24 }); },
+      damage() { tone(110, 0.32, { type: 'sawtooth', vol: 0.11, to: 48 }); noise(0.28, { vol: 0.14, freq: 420, type: 'lowpass' }); },
+      alarm() { tone(680, 0.12, { type: 'square', vol: 0.03, to: 520 }); },
+      complete() { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.5, { type: 'triangle', vol: 0.09, delay: 0.11 * i })); tone(1568, 0.8, { vol: 0.05, delay: 0.6 }); },
+      gameover() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.5, { type: 'sawtooth', vol: 0.05, delay: 0.18 * i, to: f * 0.94 })); noise(1.2, { vol: 0.07, freq: 300, type: 'lowpass', delay: 0.2 }); },
+      deny() { tone(200, 0.12, { type: 'square', vol: 0.04, to: 150 }); },
+    };
+  })();
+
+  /* =====================================================================
+   * LEVEL DEFINITIONS
+   * Grid legend:  # rock   . platform   ~ abyss   1-3 transparent bridge
+   *               S start  X exit pad   V vent    N polariscope machine
+   * ===================================================================== */
+  function makeGrid() { return Array.from({ length: ROWS }, () => Array(COLS).fill('#')); }
+  function carve(g, c0, r0, c1, r1, ch) {
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) g[r][c] = ch;
+  }
+
+  const LEVELS = [
+    {
+      id: 1, name: 'THE FIRST ALIGNMENT', seed: 1107, temperature: false,
+      build() {
+        const g = makeGrid();
+        carve(g, 1, 3, 5, 11, '.');    // starting platform
+        carve(g, 6, 1, 9, 12, '~');    // trench A
+        carve(g, 10, 2, 14, 11, '.');  // middle platform
+        carve(g, 15, 1, 18, 12, '~');  // trench B
+        carve(g, 19, 2, 22, 11, '.');  // exit platform
+        carve(g, 6, 7, 9, 7, '1');     // bridge 1
+        carve(g, 15, 5, 18, 5, '2');   // bridge 2
+        g[3][1] = '#'; g[11][1] = '#'; g[2][10] = '#'; g[9][12] = '#'; g[11][14] = '#'; g[2][22] = '#'; g[11][22] = '#';
+        g[10][2] = 'V'; g[3][12] = 'V'; g[10][19] = 'V';
+        carve(g, 21, 8, 22, 9, 'X');
+        g[7][2] = 'S';
+        return g;
+      },
+      start: { c: 2, r: 7 },
+      nodes: [
+        { c: 5, r: 6, bridge: 0, targets: { stable: 90 }, band: [40, 60], init: { p: 0, a: 0, b: 15 } },
+        { c: 14, r: 6, bridge: 1, targets: { stable: 45 }, band: [65, 80], init: { p: 90, a: 90, b: 30 } },
+      ],
+      bridges: [
+        { ch: '1', pattern: { base: 18, bands: 6, freq: 1.2, wob: 4, hue: 175 } },
+        { ch: '2', pattern: { base: -24, bands: 7, freq: 1.6, wob: 5, hue: 280 } },
+      ],
+      pads: [],
+      zones: [],
+      signs: [{ c: 12, r: 1 }, { c: 20, r: 12 }, { c: 3, r: 12 }, { c: 0, r: 7 }],
+    },
+    {
+      id: 2, name: 'THE CRUSHING ABYSS', seed: 2209, temperature: true,
+      build() {
+        const g = makeGrid();
+        carve(g, 1, 3, 5, 12, '.');     // west shelf (start)
+        carve(g, 6, 1, 8, 12, '~');     // trench A
+        carve(g, 9, 2, 15, 5, '.');     // north-central platform
+        carve(g, 9, 6, 15, 7, '~');     // horizontal fissure
+        carve(g, 9, 8, 15, 12, '.');    // south-central platform
+        carve(g, 16, 1, 18, 12, '~');   // trench B
+        carve(g, 19, 2, 22, 12, '.');   // east shelf (exit)
+        carve(g, 6, 10, 8, 10, '1');    // bridge 1 (west → south-central)
+        carve(g, 12, 6, 12, 7, '2');    // bridge 2 (south → north, vertical)
+        carve(g, 16, 3, 18, 3, '3');    // bridge 3 (north-central → east)
+        g[6][3] = '#'; g[11][11] = '#'; carve(g, 20, 7, 22, 7, '#'); g[2][22] = '#';
+        g[7][1] = 'V'; g[12][10] = 'V'; g[2][10] = 'V'; g[9][22] = 'V';
+        carve(g, 21, 11, 22, 12, 'X');
+        g[4][2] = 'S';
+        return g;
+      },
+      start: { c: 2, r: 4 },
+      nodes: [
+        { c: 5, r: 9, bridge: 0, targets: { expansion: 45, contraction: 135 }, band: [30, 45], init: { p: 0, a: 0, b: 60 } },
+        { c: 13, r: 8, bridge: 1, targets: { expansion: 90, contraction: 0 }, band: [55, 70], init: { p: 0, a: 0, b: 40 } },
+        { c: 15, r: 4, bridge: 2, targets: { expansion: 135, contraction: 45 }, band: [70, 85], init: { p: 0, a: 0, b: 50 } },
+      ],
+      bridges: [
+        { ch: '1', pattern: { base: 22, bands: 6, freq: 1.3, wob: 4, hue: 170 } },
+        { ch: '2', pattern: { base: -15, bands: 4, freq: 1.8, wob: 3, hue: 300 } },
+        { ch: '3', pattern: { base: 35, bands: 6, freq: 1.0, wob: 5, hue: 40 } },
+      ],
+      
