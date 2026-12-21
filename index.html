@@ -2063,3 +2063,21 @@
     ctx.fillText(`${Math.ceil(lv.stability)}%`, 776, 30);
     if (SFX.muted) { ctx.textAlign = 'left'; ctx.fillStyle = '#ff9fb8'; ctx.fillText('MUTED', 788, 30); }
   }
+
+  /* =====================================================================
+   * MAIN LOOP (requestAnimationFrame + delta time)
+   * ===================================================================== */
+  let last = 0;
+  function frame(now) {
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+    last = now;
+    step(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  function step(dt) {
+    game.time += dt;
+    updateAmbient(dt);
+    if (game.state === 'playing') update(dt);
+  }
