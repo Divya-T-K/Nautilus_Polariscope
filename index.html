@@ -532,3 +532,82 @@
       addMsg('Crushing zones pulse: stand on SAFE pads to wait them out', '#ffb0c8');
     }
   }
+
+  function restartLevel() {
+    SFX.init();
+    game.score = game.levelStartScore;
+    beginLevel(game.levelIndex);
+  }
+
+  function goToMenu() {
+    game.state = 'title';
+    game.score = 0;
+    game.levelStartScore = 0;
+    loadLevel(0);
+    showOverlay('titleScreen');
+  }
+
+  function pauseGame() {
+    if (game.state !== 'playing') return;
+    game.state = 'paused';
+    keys.clear();
+    showOverlay('pauseScreen');
+  }
+
+  function resumeGame() {
+    if (game.state !== 'paused') return;
+    game.state = 'playing';
+    showOverlay(null);
+    canvas.focus();
+  }
+
+  function nextLevel() {
+    if (game.levelIndex + 1 < LEVELS.length) {
+      game.levelStartScore = game.score;
+      beginLevel(game.levelIndex + 1);
+    }
+  }
+
+  function completeLevel() {
+    game.score += SCORE.complete;
+    game.state = 'levelComplete';
+    game.console = null;
+    SFX.complete();
+    const revealed = lv.bridges.filter((b) => b.revealed).length;
+    const recal = lv.nodes.reduce((s, n) => s + n.recalibrations, 0);
+    const isLast = game.levelIndex === LEVELS.length - 1;
+    $('completeTitle').textContent = isLast ? 'TRENCH CONQUERED' : 'LEVEL COMPLETED';
+    $('completeSub').textContent = `LEVEL ${lv.def.id} — ${lv.def.name}`;
+    const rows = [
+      ['Total score', game.score],
+      ['Nodes successfully aligned', `${revealed} / ${lv.nodes.length}`],
+      ['Bridges revealed', `${revealed} / ${lv.bridges.length}`],
+      ['Completion bonus', `+${SCORE.complete}`],
+      ['Dive time', formatTime(lv.time)],
+    ];
+    if (lv.def.temperature) {
+      rows.splice(3, 0, ['Recalibrations', recal], ['Stability remaining', `${Math.ceil(lv.stability)}%`]);
+    }
+    $('completeStats').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+    $('btnNext').style.display = isLast ? 'none' : 'inline-block';
+    showOverlay('completeScreen');
+  }
+
+  function gameOver() {
+    game.state = 'gameOver';
+    game.console = null;
+    SFX.gameover();
+    const revealed = lv.bridges.filter((b) => b.revealed).length;
+    $('overSub').textContent = `LEVEL ${lv.def.id} — HULL STABILITY LOST`;
+    $('overStats').innerHTML = [
+      ['Score', game.score],
+      ['Bridges revealed', `${revealed} / ${lv.bridges.length}`],
+      ['Dive time', formatTime(lv.time)],
+    ].map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+    showOverlay('overScreen');
+  }
+
+  function formatTime(s) {
+    const m = Math.floor(s / 60), r = Math.floor(s % 60);
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
