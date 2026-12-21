@@ -1224,3 +1224,95 @@
       }
     }
   }
+
+  /* =====================================================================
+   * RENDERING — dynamic layers
+   * ===================================================================== */
+  function render() {
+    ctx.setTransform(viewScale * dpr, 0, 0, viewScale * dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const t = game.time;
+
+    ctx.save();
+    if (game.shake > 0.2) ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
+
+    drawBackground(t);
+    drawCurrents(t);
+    ctx.drawImage(mapCanvas, 0, HUD_H, W, ROWS * T);
+    drawPads(t);
+    drawExit(t);
+    drawSigns(t);
+    drawBridges(t);
+    drawBeams(t);
+    drawVents(t);
+    drawNodes(t);
+    drawZones(t);
+    drawPlayer(t);
+    drawParticles(t);
+    drawFloats();
+    drawLighting(t);
+    ctx.restore();
+
+    if (game.state !== 'title') {
+      drawObjectives();
+      drawTutorial(t);
+      if (game.console) drawConsole(game.console, t);
+    }
+    drawMessages();
+    drawHUD(t);
+  }
+
+  function drawBackground(t) {
+    const g = ctx.createLinearGradient(0, HUD_H, 0, H);
+    g.addColorStop(0, '#071a31'); g.addColorStop(0.55, '#040d1f'); g.addColorStop(1, '#01030a');
+    ctx.fillStyle = g; ctx.fillRect(0, HUD_H, W, H - HUD_H);
+    // distant trench silhouettes (parallax drift)
+    const cols = ['rgba(14,40,70,0.55)', 'rgba(10,28,52,0.7)', 'rgba(5,14,30,0.85)'];
+    bgLayers.forEach((pts, i) => {
+      const off = Math.sin(t * 0.05 * (i + 1)) * (8 + i * 6);
+      ctx.fillStyle = cols[i];
+      ctx.beginPath(); ctx.moveTo(-40, H);
+      pts.forEach((h, j) => ctx.lineTo(-40 + j * 24 + off, H - h - i * 30));
+      ctx.lineTo(W + 40, H); ctx.closePath(); ctx.fill();
+    });
+    // abyssal glow
+    const rg = ctx.createRadialGradient(W / 2, H + 80, 20, W / 2, H + 80, 520);
+    rg.addColorStop(0, 'rgba(120,60,200,0.25)'); rg.addColorStop(1, 'rgba(120,60,200,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, HUD_H, W, H - HUD_H);
+    // deep distant particles
+    ctx.fillStyle = 'rgba(120,220,255,0.25)';
+    for (let i = 0; i < 40; i++) {
+      const x = mod(i * 97.3 + t * (3 + (i % 5)), W), y = HUD_H + mod(i * 53.7 + t * 2, H - HUD_H);
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+
+  function drawCurrents(t) {
+    ctx.save();
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 16; i++) {
+      const y0 = HUD_H + 20 + i * 35;
+      ctx.strokeStyle = `rgba(80,210,230,${0.05 + (i % 3) * 0.02})`;
+      ctx.setLineDash([30 + (i % 4) * 10, 40]);
+      ctx.lineDashOffset = -t * (30 + (i % 5) * 8);
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 24) {
+        const y = y0 + Math.sin(x * 0.012 + t * 0.7 + i) * 8;
+        x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawPads(t) {
+    for (const p of lv.pads) {
+      ctx.fillStyle = 'rgba(60,240,200,0.07)';
+      ctx.fillRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+      ctx.strokeStyle = `rgba(90,255,210,${0.35 + Math.sin(t * 2) * 0.12})`;
+      ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.lineDashOffset = -t * 10;
+      ctx.strokeRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(120,255,220,0.6)'; ctx.font = '700 9px Consolas, Menlo, monospace'; ctx.textAlign = 'left';
+      ctx.fillText('SAFE', p.x + 6, p.y + 13);
+    }
