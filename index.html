@@ -972,3 +972,80 @@
       if (drifted.length) addMsg(`Recalibrate node ${drifted.map((n) => n.index + 1).join(', ')} — drifted bridges strain the hull`, '#ffd49f');
     }
   }
+
+  function updatePlayer(dt) {
+    const p = lv.player;
+    const wasd = !game.console;
+    let mx = 0, my = 0;
+    if (keys.has('ArrowLeft') || (wasd && keys.has('KeyA'))) mx -= 1;
+    if (keys.has('ArrowRight') || (wasd && keys.has('KeyD'))) mx += 1;
+    if (keys.has('ArrowUp') || (wasd && keys.has('KeyW'))) my -= 1;
+    if (keys.has('ArrowDown') || (wasd && keys.has('KeyS'))) my += 1;
+    p.moving = mx !== 0 || my !== 0;
+    if (p.moving) {
+      const len = Math.hypot(mx, my);
+      const step = PLAYER_SPEED * dt;
+      // sub-step so a long frame can never tunnel through a wall
+      const n = Math.max(1, Math.ceil(step / 6));
+      for (let i = 0; i < n; i++) moveEntity(p, (mx / len) * step / n, (my / len) * step / n);
+      if (mx) p.face = mx;
+      p.faceY = my;
+    }
+    p.bob += dt * (p.moving ? 9 : 3);
+    if (lv.invuln > 0) lv.invuln -= dt;
+
+    if (game.console) {
+      const n = game.console.node;
+      if (dist(p.x, p.y, n.x, n.y) > NODE_RANGE + 14) {
+        closeConsole();
+        addMsg('Console disengaged — out of range', '#8fb9c6', 'disengage', 1.5);
+      }
+    }
+  }
+
+  function updateConsoleHeld(dt) {
+    const con = game.console; if (!con) return;
+    con.flash = Math.max(0, con.flash - dt * 1.6);
+    const up = keys.has('KeyW'), down = keys.has('KeyS');
+    if (up === down) return;
+    const n = con.node;
+    const before = Math.round(n.ballast);
+    setBallast(n, n.ballast + (up ? 1 : -1) * BALLAST_RATE * dt);
+    const after = Math.round(n.ballast);
+    if (Math.floor(before / 5) !== Math.floor(after / 5)) SFX.ballast(up);
+  }
+
+  function updateNodesAndBridges(dt) {
+    const k = 1 - Math.exp(-dt * 12);
+    for (const n of lv.nodes) {
+      // smooth visual rotation towards the logical angle along the shortest path
+      n.pDisp += (mod(n.p - n.pDisp + 180, 360) - 180) * k;
+      n.aDisp += (mod(n.a - n.aDisp + 180, 360) - 180) * k;
+      n.ballastDisp = lerp(n.ballastDisp, n.ballast, k);
+      n.pulse = Math.max(0, n.pulse - dt * 1.2);
+    }
+    const kt = 1 - Math.exp(-dt * 2.2);
+    for (const b of lv.bridges) {
+      if (b.revealed) b.revealT = Math.min(1, b.revealT + dt * 0.9);
+      b.pulse = Math.max(0, b.pulse - dt * 0.8);
+      const ph = lv.phase;
+      const thetaT = b.pattern.base + (ph === 'expansion' ? 32 : ph === 'contraction' ? -32 : 0);
+      const scaleT = ph === 'expansion' ? 1.14 + Math.sin(lv.time * 1.6) * 0.05 : ph === 'contraction' ? 0.84 + Math.sin(lv.time * 1.6) * 0.03 : 1;
+      b.thetaDisp = lerp(b.thetaDisp, thetaT, kt);
+      b.scaleDisp = lerp(b.scaleDisp, scaleT, kt);
+    }
+  }
+
+  function updateZones(dt) {
+    for (const z of lv.zones) {
+      // patrol along the route (closed loop; a 2-point route ping-pongs)
+      let remaining = z.speed * dt;
+      while (remaining > 0) {
+        const a = z.pts[z.seg], b = z.pts[(z.seg + 1) % z.pts.length];
+        const segLen = dist(a.x, a.y, b.x, b.y) || 1;
+        const left = segLen * (1 - z.segT);
+        if (remaining < left) { z.segT += remaining / segLen; remaining = 0; }
+        else { remaining -= left; z.segT = 0; z.seg = (z.seg + 1) % z.pts.length; }
+      }
+      const a = z.pts[z.seg], b = z.pts[(z.seg + 1) % z.pts.length];
+      z.x = lerp(a.x, b.x, z.segT); z.y = lerp(a.y, b.y, z.segT);
