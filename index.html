@@ -174,3 +174,87 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
+
+  /* =====================================================================
+   * OPTICS — deterministic polariscope rules
+   * Filters rotate in 45° steps. Polarization is 180°-periodic, so the
+   * relative angle (analyzer − polarizer) is reduced mod 180 → 0/45/90/135.
+   * Distance to the required angle is therefore 0 (aligned), 45 (partial)
+   * or 90 (misaligned). Ballast outside the node's band lowers clarity.
+   * ===================================================================== */
+  const Optics = {
+    relAngle(p, a) { return mod(a - p, 180); },
+    diff(rel, req) { const d = mod(rel - req, 180); return Math.min(d, 180 - d); },
+    status(diff) { return diff === 0 ? 'aligned' : diff === 45 ? 'partial' : 'misaligned'; },
+    alignFactor(diff) { return diff === 0 ? 1 : diff === 45 ? 0.5 : 0.08; },
+    ballastInBand(b, band) { const v = Math.round(b); return v >= band[0] && v <= band[1]; },
+    ballastFactor(b, band) {
+      const v = Math.round(b);
+      if (v >= band[0] && v <= band[1]) return 1;
+      const d = v < band[0] ? band[0] - v : v - band[1];
+      return Math.max(0.15, 1 - d / 25);
+    },
+  };
+
+  /* =====================================================================
+   * AUDIO — Web Audio API, all sounds synthesized
+   * ===================================================================== */
+  const SFX = (() => {
+    let ac = null, master = null, noiseBuf = null, muted = false, droneGain = null;
+
+    function init() {
+      if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try { ac = new AC(); } catch (e) { ac = null; return; }
+      master = ac.createGain();
+      master.gain.value = muted ? 0 : 0.5;
+      master.connect(ac.destination);
+      noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      startDrone();
+    }
+
+    function tone(freq, dur, o = {}) {
+      if (!ac) return;
+      const t0 = ac.currentTime + (o.delay || 0);
+      const osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = o.type || 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(o.vol || 0.12, t0 + (o.attack || 0.01));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g); g.connect(master);
+      osc.start(t0); osc.stop(t0 + dur + 0.05);
+    }
+
+    function noise(dur, o = {}) {
+      if (!ac) return;
+      const t0 = ac.currentTime + (o.delay || 0);
+      const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = noiseBuf;
+      f.type = o.type || 'bandpass';
+      f.frequency.setValueAtTime(o.freq || 800, t0);
+      if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+      f.Q.value = o.q || 1;
+      g.gain.setValueAtTime(o.vol || 0.1, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(t0); src.stop(t0 + dur + 0.05);
+    }
+
+    function startDrone() {
+      const o1 = ac.createOscillator(), o2 = ac.createOscillator();
+      const lp = ac.createBiquadFilter(), lfo = ac.createOscillator(), lfoGain = ac.createGain();
+      droneGain = ac.createGain();
+      o1.type = 'sawtooth'; o1.frequency.value = 49;
+      o2.type = 'sawtooth'; o2.frequency.value = 49.35;
+      lp.type = 'lowpass'; lp.frequency.value = 160; lp.Q.value = 3;
+      lfo.frequency.value = 0.07; lfoGain.gain.value = 60;
+      lfo.connect(lfoGain); lfoGain.connect(lp.frequency);
+      droneGain.gain.value = 0.03;
+      o1.connect(lp); o2.connect(lp); lp.connect(droneGain); droneGain.connect(master);
+      o1.start(); o2.start(); lfo.start();
+    }
