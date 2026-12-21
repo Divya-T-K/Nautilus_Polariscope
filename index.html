@@ -438,3 +438,97 @@
     const def = LEVELS[index];
     const grid = def.build();
     def.nodes.forEach((n) => { grid[n.r][n.c] = 'N'; });
+
+    const bridges = def.bridges.map((b, i) => {
+      let c0 = COLS, r0 = ROWS, c1 = -1, r1 = -1;
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (grid[r][c] === b.ch) { c0 = Math.min(c0, c); r0 = Math.min(r0, r); c1 = Math.max(c1, c); r1 = Math.max(r1, r); }
+      }
+      const rect = { x: c0 * T, y: HUD_H + r0 * T, w: (c1 - c0 + 1) * T, h: (r1 - r0 + 1) * T };
+      return {
+        index: i, ch: b.ch, pattern: b.pattern, rect, orient: rect.w >= rect.h ? 'h' : 'v',
+        revealed: false, revealT: 0, thetaDisp: b.pattern.base, scaleDisp: 1, pulse: 0,
+      };
+    });
+
+    const nodes = def.nodes.map((n, i) => {
+      const center = tc(n.c, n.r);
+      return {
+        index: i, c: n.c, r: n.r, x: center.x, y: center.y, bridge: n.bridge,
+        targets: n.targets, band: n.band,
+        p: n.init.p, a: n.init.a, ballast: n.init.b,
+        pDisp: n.init.p, aDisp: n.init.a, ballastDisp: n.init.b,
+        calibratedPhase: null, recalibrations: 0, pulse: 0, tutorialShown: false,
+      };
+    });
+
+    const zones = def.zones.map((z) => {
+      const pts = z.path.map(([c, r]) => tc(c, r));
+      const loop = pts.length === 2 ? [pts[0], pts[1]] : pts;
+      return { pts: loop, r: z.r, speed: z.speed, offset: z.offset, seg: 0, segT: 0, x: loop[0].x, y: loop[0].y, state: 'dormant', prevState: 'dormant', playerInside: false };
+    });
+
+    const s = tc(def.start.c, def.start.r);
+    lv = {
+      def, index, grid, bridges, nodes, zones,
+      pads: def.pads.map((p) => ({ x: p.c0 * T, y: HUD_H + p.r0 * T, w: (p.c1 - p.c0 + 1) * T, h: (p.r1 - p.r0 + 1) * T })),
+      vents: [], exitRect: null,
+      time: 0,
+      phase: def.temperature ? 'expansion' : 'stable',
+      phaseLeft: PHASE_LEN,
+      phaseWarned: false,
+      tempTint: 0,
+      stability: 100,
+      invuln: 0,
+      player: { x: s.x, y: s.y, hw: 11, hh: 11, face: 1, faceY: 0, moving: false, bob: 0 },
+      exitMsgT: 0,
+    };
+    let ex0 = COLS, ey0 = ROWS, ex1 = -1, ey1 = -1;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const ch = grid[r][c];
+      if (ch === 'V') lv.vents.push({ ...tc(c, r), spawn: 0 });
+      if (ch === 'X') { ex0 = Math.min(ex0, c); ey0 = Math.min(ey0, r); ex1 = Math.max(ex1, c); ey1 = Math.max(ey1, r); }
+    }
+    lv.exitRect = { x: ex0 * T, y: HUD_H + ey0 * T, w: (ex1 - ex0 + 1) * T, h: (ey1 - ey0 + 1) * T };
+
+    game.levelIndex = index;
+    game.console = null;
+    game.msgs = []; game.msgKeys = {}; game.floats = [];
+    game.shake = 0;
+    ambient.sparks = [];
+    keys.clear();
+    buildMapCanvas();
+  }
+
+  /* =====================================================================
+   * STATE TRANSITIONS
+   * ===================================================================== */
+  function showOverlay(id) {
+    ['titleScreen', 'pauseScreen', 'completeScreen', 'overScreen'].forEach((o) => $(o).classList.toggle('show', o === id));
+    const hudVisible = game.state === 'playing' || game.state === 'paused';
+    $('btnPause').style.display = hudVisible ? 'block' : 'none';
+    $('btnRestart').style.display = hudVisible ? 'block' : 'none';
+    $('btnPause').textContent = game.state === 'paused' ? '\u25B6' : 'II';
+  }
+
+  function startGame() {
+    SFX.init();
+    game.score = 0;
+    game.levelStartScore = 0;
+    beginLevel(0);
+  }
+
+  function beginLevel(index) {
+    loadLevel(index);
+    game.state = 'playing';
+    showOverlay(null);
+    canvas.focus();
+    if (index === 0) {
+      addMsg('LEVEL 1 — THE FIRST ALIGNMENT', '#9ff3ff');
+      addMsg('Reach Polariscope Node 1 and press E', '#cfefff');
+    } else {
+      addMsg('LEVEL 2 — THE CRUSHING ABYSS', '#ffcf9f');
+      addMsg('Targets change every 12 s with the temperature phase', '#cfefff');
+      addMsg('Crushing zones pulse: stand on SAFE pads to wait them out', '#ffb0c8');
+    }
+  }
