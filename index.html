@@ -2081,3 +2081,54 @@
     updateAmbient(dt);
     if (game.state === 'playing') update(dt);
   }
+
+  /* =====================================================================
+   * BOOT — listeners are registered exactly once here
+   * ===================================================================== */
+  function bindButtons() {
+    const on = (id, fn) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); SFX.init(); fn(); });
+    on('btnStart', startGame);
+    on('btnPause', () => (game.state === 'paused' ? resumeGame() : pauseGame()));
+    on('btnRestart', restartLevel);
+    on('btnResume', resumeGame);
+    on('btnRestartP', restartLevel);
+    on('btnMenuP', goToMenu);
+    on('btnNext', nextLevel);
+    on('btnRestartC', restartLevel);
+    on('btnMenuC', goToMenu);
+    on('btnRestartO', restartLevel);
+    on('btnMenuO', goToMenu);
+  }
+
+  function boot() {
+    resize();
+    initBackgroundLayers();
+    loadLevel(0);
+    bindButtons();
+    window.addEventListener('resize', resize);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', () => { keys.clear(); if (game.state === 'playing') pauseGame(); });
+    canvas.addEventListener('mousedown', onMouseDown);
+    canvas.addEventListener('mousemove', onMouseMove);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    showOverlay('titleScreen');
+    requestAnimationFrame(frame);
+  }
+
+  // Read-only hooks for automated testing; not used by the game itself.
+  window.NautilusPolariscope = {
+    get game() { return game; },
+    get level() { return lv; },
+    Optics, LEVELS,
+    nodeOptics: (n) => nodeOptics(n),
+    nodeState: (n) => nodeState(n),
+    step: (dt) => step(dt),
+  };
+
+  boot();
+})();
+</script>
+</body>
+</html>
