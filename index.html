@@ -1416,3 +1416,81 @@
     }
     ctx.restore();
   }
+
+  /** Photoelastic fringe pattern (isochromatics) + highlighted safe route. */
+  function drawStress(b, drifted, t) {
+    const r = b.rect;
+    const L = b.orient === 'h' ? r.w : r.h, Wd = b.orient === 'h' ? r.h - 6 : r.w - 6;
+    const alpha = (drifted ? 0.45 + Math.sin(t * 9) * 0.15 : 0.9) * Math.min(1, b.revealT * 1.5);
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    if (b.orient === 'v') ctx.rotate(Math.PI / 2);
+    ctx.beginPath(); ctx.rect(-L / 2, -Wd / 2, L * b.revealT, Wd); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    const tn = Math.tan(b.thetaDisp * Math.PI / 180);
+    const bands = b.pattern.bands, spacing = (L / bands) * b.scaleDisp;
+    for (let k = -3; k < bands + 3; k++) {
+      const u0 = -L / 2 + (k + 0.5) * spacing + Math.sin(t * 0.6 + k) * 2;
+      const hue = drifted ? 30 + (k % 2) * 15 : mod(b.pattern.hue + k * 48, 360);
+      for (const [lw, a] of [[5, 0.18], [1.8, 0.85]]) {
+        ctx.strokeStyle = `hsla(${hue},95%,62%,${alpha * a})`; ctx.lineWidth = lw;
+        ctx.beginPath();
+        for (let i = 0; i <= 10; i++) {
+          const v = -Wd / 2 + (Wd * i) / 10;
+          const u = u0 + tn * v + b.pattern.wob * Math.sin(v * 0.15 * b.pattern.freq + k * 1.7 + t * 1.2);
+          i ? ctx.lineTo(u, v) : ctx.moveTo(u, v);
+        }
+        ctx.stroke();
+      }
+    }
+    // safe route
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = drifted ? 'rgba(255,210,130,0.75)' : 'rgba(170,255,255,0.95)';
+    ctx.lineWidth = 2.5; ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 30;
+    ctx.beginPath(); ctx.moveTo(-L / 2, 0); ctx.lineTo(L / 2, 0); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = drifted ? 'rgba(255,210,130,0.8)' : 'rgba(190,255,255,0.9)';
+    for (let u = -L / 2 + mod(t * 30, 30); u < L / 2; u += 30) {
+      ctx.beginPath(); ctx.moveTo(u + 4, 0); ctx.lineTo(u - 2, -4); ctx.lineTo(u - 2, 4); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** Nearest point on a bridge rect: where the node's output beam lands. */
+  function beamTarget(node) {
+    const r = lv.bridges[node.bridge].rect;
+    return { x: clamp(node.x, r.x + 6, r.x + r.w - 6), y: clamp(node.y, r.y + 6, r.y + r.h - 6) };
+  }
+
+  function drawBeams(t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const n of lv.nodes) {
+      const o = nodeOptics(n), st = nodeState(n);
+      const tgt = beamTarget(n);
+      const c = o.clarity / 100;
+      if (o.status === 'misaligned' || (o.status === 'partial' && !o.inBand) || c < 0.3) {
+        // scattered, interfering beam
+        for (let i = 0; i < 5; i++) {
+          const jx = (Math.random() - 0.5) * 16, jy = (Math.random() - 0.5) * 16;
+          ctx.strokeStyle = `rgba(${i % 2 ? 200 : 140},90,255,${0.05 + c * 0.2})`; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(tgt.x + jx, tgt.y + jy); ctx.stroke();
+        }
+      } else {
+        const col = st === 'aligned' ? '120,255,255' : st === 'drift' ? '255,200,120' : '120,220,255';
+        const flick = st === 'aligned' ? 1 : 0.7 + Math.sin(t * 10) * 0.2;
+        ctx.strokeStyle = `rgba(${col},${0.12 * c * flick})`; ctx.lineWidth = 9;
+        ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(tgt.x, tgt.y); ctx.stroke();
+        ctx.strokeStyle = `rgba(${col},${0.7 * c * flick})`; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(tgt.x, tgt.y); ctx.stroke();
+        const d = dist(n.x, n.y, tgt.x, tgt.y);
+        for (let k = 0; k < 3; k++) {
+          const f = mod(t * 1.5 + k / 3, 1);
+          ctx.fillStyle = `rgba(${col},${0.8 * c})`;
+          ctx.beginPath(); ctx.arc(lerp(n.x, tgt.x, f), lerp(n.y, tgt.y, f), 2, 0, TAU); ctx.fill();
+        }
+        if (d > 0) { ctx.fillStyle = `rgba(${col},${0.35 * c})`; ctx.beginPath(); ctx.arc(tgt.x, tgt.y, 6 + Math.sin(t * 6) * 2, 0, TAU); ctx.fill(); }
+      }
+    }
+    ctx.restore();
+  }
