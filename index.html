@@ -1049,3 +1049,82 @@
       }
       const a = z.pts[z.seg], b = z.pts[(z.seg + 1) % z.pts.length];
       z.x = lerp(a.x, b.x, z.segT); z.y = lerp(a.y, b.y, z.segT);
+
+      z.prevState = z.state;
+      if (lv.time < ZONE_GRACE) z.state = 'dormant';
+      else {
+        const ct = mod(lv.time + z.offset, ZONE_PERIOD);
+        z.state = ct < ZONE_CYCLE.dormant ? 'dormant' : ct < ZONE_CYCLE.dormant + ZONE_CYCLE.warning ? 'warning' : 'active';
+      }
+      if (z.state === 'warning' && z.prevState !== 'warning') {
+        if (dist(z.x, z.y, lv.player.x, lv.player.y) < 230) {
+          SFX.warning();
+          addMsg('⚠ CRUSHING GRADIENT FORMING — move to a safe pad', '#ffb0c8', 'zonewarn', 4);
+        }
+      }
+    }
+  }
+
+  function updateHazards(dt) {
+    if (game.state !== 'playing') return;
+    const p = lv.player;
+    const safe = playerOnPad();
+    for (const z of lv.zones) {
+      const inside = dist(z.x, z.y, p.x, p.y) < z.r;
+      if (z.state === 'active' && inside && !safe) {
+        if (!z.playerInside) damage(ZONE_ENTRY_DMG, true);
+        z.playerInside = true;
+        lv.stability -= ZONE_DPS * dt;
+        game.shake = Math.max(game.shake, 3);
+      } else {
+        z.playerInside = false;
+      }
+    }
+    // Drifted bridge: the safe route is known but the glass is strained.
+    if (lv.def.temperature) {
+      const t = playerTile();
+      const bi = bridgeIndexOf(tileAt(t.c, t.r));
+      if (bi >= 0) {
+        const node = lv.nodes.find((n) => n.bridge === bi);
+        if (node && nodeState(node) === 'drift') {
+          lv.stability -= DRIFT_DPS * dt;
+          addMsg(`Bridge ${bi + 1} has drifted — recalibrate Node ${node.index + 1}`, '#ffd49f', 'drift' + bi, 4);
+        }
+      }
+    }
+    if (safe && lv.stability < 100) lv.stability = Math.min(100, lv.stability + PAD_REGEN * dt);
+
+    if (lv.stability < 30 && lv.stability > 0) {
+      game.lowAlarmT -= dt;
+      if (game.lowAlarmT <= 0) { SFX.alarm(); game.lowAlarmT = 1.1; addMsg('STABILITY CRITICAL', '#ff8fa8', 'lowstab', 6); }
+    }
+  }
+
+  function damage(amount, withHit) {
+    lv.stability -= amount;
+    if (withHit) {
+      SFX.damage();
+      game.shake = 10;
+      lv.invuln = 0.6;
+      addFloat(lv.player.x, lv.player.y - 22, `-${amount}`, '#ff8fa8');
+      addMsg(`CRUSHING PRESSURE! −${amount} stability`, '#ff8fa8', 'hit', 0.8);
+    }
+  }
+
+  function checkExit() {
+    if (game.state !== 'playing') return;
+    const t = playerTile();
+    if (tileAt(t.c, t.r) !== 'X') return;
+    if (exitOpen()) completeLevel();
+    else addMsg('EXIT LOCKED — reveal every bridge first', '#ffb0c8', 'exitlock');
+  }
+
+  function updateFloats(dt) {
+    for (const f of game.floats) f.t += dt;
+    game.floats = game.floats.filter((f) => f.t < 1.4);
+  }
+
+  function updateMessages(dt) {
+    for (const m of game.msgs) m.t += dt;
+    game.msgs = game.msgs.filter((m) => m.t < m.life);
+  }
